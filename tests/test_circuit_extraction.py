@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 TEST_PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(TEST_PROJECT_ROOT / 'src'))
+sys.path.insert(0, str(TEST_PROJECT_ROOT / 'experiments/l2_visual_leg' / 'src'))
 sys.path.insert(0, str(TEST_PROJECT_ROOT / '.deps'))
 
 

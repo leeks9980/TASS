@@ -1,0 +1,7 @@
+checkpoints/
+logs/
+__pycache__/
+*.pyc
+
+/school_server_tass/
+/school_server_tass.zip

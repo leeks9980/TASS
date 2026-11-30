@@ -111,7 +111,7 @@ class FullCNS:
         mapping_path = self.folder / 'photoreceptor_hex_map.feather'
         mapping_report_path = self.folder / 'photoreceptor_hex_map_report.json'
         if not mapping_path.exists() or not mapping_report_path.exists():
-            raise ValueError('광수용체 공간 매핑이 없습니다. src/build_photoreceptor_hex_map.py를 먼저 실행하세요.')
+            raise ValueError('광수용체 공간 매핑이 없습니다. experiments/visual_motor_recording/src/build_photoreceptor_hex_map.py를 먼저 실행하세요.')
         receptor_map = feather.read_feather(mapping_path)
         receptor_map = receptor_map[receptor_map.side.isin(['L', 'R'])].copy()
         known = np.searchsorted(self.ids, receptor_map.bodyId.to_numpy(dtype=np.int64))

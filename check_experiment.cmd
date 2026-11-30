@@ -3,7 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 set "TASS_PYTHON=%~dp0.venv\Scripts\python.exe"
 if not exist "%TASS_PYTHON%" set "TASS_PYTHON=python"
-"%TASS_PYTHON%" "%~dp0src\check_experiment.py" %*
+"%TASS_PYTHON%" "%~dp0experiments\visual_motor_recording\src\check_experiment.py" %*
 set "check_result=%errorlevel%"
 echo.
 if "%check_result%"=="0" (

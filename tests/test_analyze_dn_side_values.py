@@ -5,7 +5,7 @@ import unittest
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / 'experiments/visual_motor_recording' / 'src'))
 
 from analyze_dn_side_values import neuron_side, safe_index
 

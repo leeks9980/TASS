@@ -1,61 +1,52 @@
-# TASS: 시각에서 다리 운동으로 이어지는 회로 추출
+# TASS · 초파리 연결지도 기반 시각–운동 제어
 
-폴더 구성과 파일 위치는 [폴더 안내](docs/FOLDER_STRUCTURE.md)에 정리했다.
-시각→운동 경로 자동 기록은 루트의 `run_auto_recording.cmd`, 수동 기록은 `run_recording.cmd`이며,
-나머지 실행·분석 스크립트는 `scripts/`에 있다.
-Python 파일을 직접 실행할 때는 프로젝트 루트에서 `python src/파일명.py`를 사용한다.
+TASS는 수컷 초파리 MaleCNS v1.0 연결지도에서 시각 신호가 다리 운동뉴런에 전달되는 과정을 모델링하고, 그 신호를 이동 제어에 활용할 수 있는지 실험한다. 장기 목표는 카메라 하나와 Raspberry Pi 4 Model B를 사용하는 두 모터·두 다리 로봇이다. 현재 작업은 초파리 모델의 신호 기록과 MuJoCo 2륜 카트의 제어 학습으로 진행된다. 실물 다리 기구와 임베디드 실행 성능은 검증 전이다.
 
-## 한 파일에서 실험 변경
+## 연결 데이터와 모델
 
-자동 실험 설정은 프로젝트 루트의 [`experiment.json`](experiment.json) 한 파일에 모여 있다.
-이 파일에서 신경 업데이트 식, gain/leak/bias, 전달물질 가정, 운동 변환값, 기록 용량,
-자극 조건과 조건별 시간을 직접 수정하고 저장한 뒤 `run_auto_recording.cmd`를 실행한다.
-`check_experiment.cmd`는 실행 전에 JSON과 수식을 검사하고 싶을 때만 선택적으로 사용한다.
-명령행 옵션을 함께 주면 그 실행에서만 JSON 값을 덮어쓴다.
+| 계산용 그래프 | 그래프 ID | 연결 | 용도 |
+|---|---:|---:|---|
+| `full_cns/` | 88,404,403 | 151,856,684 | 전체 연결 보존, 경로 탐색, 전체 CNS 비교 |
+| `visual_motor_circuit/` | 887,472 | 30,362,834 | 기본 시각 반응 기록과 기본 카트 학습 |
 
-수식에는 `h`, `recurrent`, `sensory`, `gain`, `leak`, `bias`를 사용할 수 있고,
-함수는 `tanh`, `maximum`, `minimum`, `clip`, `abs`만 허용한다. 기본 FLYNN 식은 다음과 같다.
+그래프 ID에는 미주석 세그먼트가 포함된다. 부분 회로는 광수용체에서 다리 운동뉴런까지 이어지는 최대 12홉의 구조적 경로를 보존한다. 부분 회로에는 광수용체 6,030개와 앞·가운데·뒷다리 운동뉴런 381개가 남아 있다. 전체 광수용체 매핑 자료에서는 6,098개 중 5,896개의 hex 좌표를 연결 정보로 추정했다. 좌표가 없는 광수용체는 직접 영상 입력을 받지 않는다. 이 좌표는 칼럼의 상대 배치를 반영하며 실제 눈의 투영 각도는 추가 보정이 필요하다.
 
-```text
-leak*h + (1-leak)*tanh(gain*recurrent + sensory + bias)
-```
+공개 연결 방향과 시냅스 수가 그래프의 근거다. 전달물질의 부호, 연결 가중치 정규화, 신경 상태 갱신과 토크 변환은 모델 설정에 포함된다. 데이터 종류는 [공개 데이터 목록](data/public_data_inventory.json)에 있다. 기존 NeuPrint 수집에는 `NEUPRINT_TOKEN` 환경변수를 사용하며 공개 연결표 다운로드에는 토큰이 필요 없다.
 
-각 실행의 `metadata.json`에는 설정 파일 전체, SHA-256, 실제 명령행 적용값이 함께 저장된다.
-현재 기본값 `gain=2.0`, `leak=0.3`, 조건당 3.5초는 기존 기록 프레임 재생 비교에서
-200 자극 후 틱까지 포화 없이 유지된 조합이다. 이는 생리학적 보정값이 아니라 감쇠 비교용 설정이다.
+## 현재 기본 실험 · 시각 신호 기록
 
-GitHub에는 코드·설정·문서와 데이터 목록을 보관한다. 대용량 공개 데이터, 계산용 그래프,
-수집 결과, 실험 기록 및 설치된 패키지는 `.gitignore`로 제외한다.
-기존 NeuPrint 수집 코드 `src/find_CNS.py`의 인증 토큰은 `NEUPRINT_TOKEN` 환경변수로 제공한다.
-공개 flat-connectome 다운로드는 이 토큰이 필요 없다.
+| 루트에서 실행 | 용도 |
+|---|---|
+| `run_auto_recording.cmd` | 고정 몸체에서 7개 시각 조건 기록 및 후처리 |
+| `run_recording.cmd` | 자유 몸체에서 안전 구동 모드로 수동 기록 |
+| `check_experiment.cmd` | JSON 설정과 신경 갱신 수식 검사 |
+| `validate_visual_signal_chain.cmd` | 저장된 기록의 시각 신호 전달 검사 |
 
-현재 기본 실험은 **카메라 광수용체에서 다리 운동뉴런까지 역추적으로 제한한 경로 회로의 시각 반응 기록**이다.
-검증되지 않은 공학적 기립·삼각 보행·회피 제어 계층은 제거했다.
-수동 경로 회로 기록은 `run_recording.cmd`로 실행한다.
-데이터 범위·사용 방법·가정은 [FULL_CNS.md](docs/FULL_CNS.md)에 있다.
-초파리 형상, 자유 몸체, 여섯 다리의 66개 관절, 중력과 지면 접촉을 사용한다.
-이 중 42개 관절에 출력 장치를 두고, 근육 기능 주석이 대응되는 관절만 신경 토크로 구동한다.
-신경→근육 힘→관절 축의 변환은 아직 가정이며, 미대응 운동신경도 전체 계산·기록에 보존한다.
-MuJoCo와 한국어 표시 창에서 몸체 이동·관절·발 접촉을 관찰한다.
-`scripts/analyze_fly_recording.cmd`는 기록 분석, `scripts/replay_fly_recording.cmd`는 저장한 움직임의 재생 도구다.
-이전 고정 경골 관찰 장치는 `scripts/run_muscle_rig.cmd`로 실행할 수 있다.
-아래 제한된 회로와 두 바퀴 실험은 이전 단계의 기록이며 현재 기본 실행과 다르다.
+[실험 설정](experiments/visual_motor_recording/experiment.json)에서 수식, gain·leak·bias, 전달물질 가정, 운동 변환, 기록 용량과 자극 조건을 바꿀 수 있다. 기본 식은 `leak*h + (1-leak)*tanh(gain*recurrent + sensory + bias)`다. 각 실행의 `metadata.json`에는 설정 사본, SHA-256과 실제 적용값이 남는다.
 
-고정 몸체 자동 기록에서 자극별 좌·우 DN 평균과 중립 대비 변화를 확인하려면
-`scripts\analyze_dn_side_values.cmd simulation_logs\full_fly_실행폴더`를 실행한다.
-결과는 해당 기록의 `dn_side_validation/`에 저장된다.
+기본 자동 기록은 조건당 3.5초, 자극 시작 0.5초, 신경 갱신 간격 0.05초를 사용한다. 몸체를 고정한 `record-only` 모드에서 운동뉴런과 계산상 운동 출력을 관찰한다. 자유 몸체 모델은 여섯 다리 66개 관절을 포함하며, 기능 주석이 대응되는 관절에 계산한 토크를 적용할 수 있다. 재생, 좌우 하행뉴런 분석, 자극별 반응 분석과 경로 추적은 [기록 실험 문서](experiments/visual_motor_recording/FULL_CNS.md)에 정리돼 있다.
 
-카메라 하나와 초파리 연결지도 기반 동적 신경망을 이용해, 라즈베리파이 4 Model B에서
-두 모터로 구동되는 직사각형 두 다리 로봇의 이동을 자율적으로 선택하는 것이 최종 목표다.
-다리 기구는 미정이다. 초기 제어 실험에는 LLM을 넣지 않고 신경망의 기여를 관찰한다.
-기존 L2→다리 회로 추출 및 여섯 다리 GUI는 보존한다. 현재 기본 실험은
-카메라 휘도를 `ol_sensory` 광수용 감각 뉴런에만 입력한다.
-원본 MaleCNS 전체 연결표는 경로를 찾을 때만 사용한다. 실제 실행은 `ol_sensory` 광수용체에서
-다리 `vnc_motor` 뉴런까지 최대 12홉 안의 구조적 경로에 포함된 노드와 연결만 사용한다.
-광수용체 자체에 없는 hex 좌표는 공개 연결에서 좌표 보유 column 뉴런으로 향하는
-출력 중 가중치가 가장 큰 column으로 복원한다. 매핑된 광수용체는 각자 다른 영상 위치를
-입력받고, 미매핑 광수용체에는 좌우 평균값이나 임의 좌표를 넣지 않는다.
-두 모터 로봇의 기구는 이후 별도로 설계한다.
+### 로컬 기록에서 확인된 결과
+
+2026년 10월 30일의 마지막 자동 기록은 중립·밝음·어두움·좌이동·우이동·접근·자유 조건에서 총 490프레임을 저장했다. 검증기는 광수용체, 시엽, 시각 투사 뉴런, 하행뉴런, 다리 운동뉴런에서 자극 이후 상태 변화를 검출해 **검토 가능**으로 판정했다. 하행뉴런과 다리 운동뉴런의 집단별 최대 절대 변화량은 각각 약 `1.20e-4`, `6.62e-5`였다. 이 결과의 해석 범위는 모델 내부의 시각 신호 전달이다. 개별 시냅스의 인과적 역할, 생리 반응과 보행 유효성은 별도 검증이 필요하다.
+
+해당 기록은 `gain=2.0`, `leak=0.30`을 사용했다. 현재 기본 설정은 `gain=2.0`, `leak=0.64`다. 저장 결과를 재현할 때는 기록 당시 적용값을 사용한다.
+
+## 제어 실험 · 2륜 카트
+
+[기본 2륜 카트](experiments/two_wheel_cart/README.md)는 좌우 앞다리 운동뉴런 68개와 67개의 집단 평균을 각각 바퀴에 연결한다. 선택형 선형 디코더는 이동 중 출력 포화가 관찰되어 기본 설정에서 꺼져 있다.
+
+[강화학습 카트](experiments/flynn_rl_cart/README.md)는 시각 입력으로 CNS 상태를 갱신하고, 앞다리 운동뉴런 상태를 공유 디코더로 읽어 바퀴 행동을 계산한다. 기본 학습은 연결 구조와 전달물질 부호를 유지하면서 뉴런별 출력 배율과 디코더 등을 조정한다. PPO 행동에는 광수용체 기반 탐색 보조기가 섞인다. 평가 성능은 두 구성요소가 함께 사용된 결과다.
+
+기존 로컬 학습 로그는 285,696스텝까지 기록됐다. 커리큘럼은 정지 목표 단계에 머물렀고, 마지막 학습 이동 성공률은 32%, 마지막 정기 평가는 20%, 정기 평가 최고치는 60%였다. 목표 가시성 지표는 로그에서 0으로 기록돼, 목표 검출과 조향의 관계는 추가 확인이 필요하다.
+
+[비교 실험](experiments/flynn_rl_cart/COMPARISON.md)은 부분 CNS와 전체 CNS의 시각 조건을 비교하고, 전체 CNS에 목표 상대각을 추가하는 조건도 포함한다. 로컬에서 조건별 비교 결과는 확인되지 않았다.
+
+## 저장소 구조
+
+- [폴더 안내](docs/FOLDER_STRUCTURE.md)에 공용 코드와 여섯 실험의 위치 및 실행 경로가 있다.
+- 초기 L2 경로 추출, 제한 회로 주행, 앞다리 관절 리그는 실험별 폴더에 보존한다.
+- 원본 대용량 데이터, 계산용 그래프, 시뮬레이션 기록, 체크포인트와 가상환경은 로컬에서 관리한다.
 
 ## 이전 단계: 제한된 회로와 두 바퀴 몸체
 
@@ -66,8 +57,8 @@ MuJoCo와 한국어 표시 창에서 몸체 이동·관절·발 접촉을 관찰
 
 사용자가 실행할 순서:
 
-1. `scripts/install_navigation.cmd`: 필요한 패키지 설치. 실행 중 외부 패키지를 다운로드한다.
-2. `python src/prepare_navigation_circuit.py`와 `python src/mujoco_navigation.py`: 이전 제한 회로 실험을 실행한다.
+1. `experiments/limited_circuit_navigation/scripts/install_navigation.cmd`: 필요한 패키지 설치. 실행 중 외부 패키지를 다운로드한다.
+2. `python experiments/limited_circuit_navigation/src/prepare_navigation_circuit.py`와 `python experiments/limited_circuit_navigation/src/mujoco_navigation.py`: 이전 제한 회로 실험을 실행한다.
    준비 과정은 대형 연결 테이블을 읽으므로 시간이 걸리고 상당한 메모리를 사용할 수 있다.
 3. GUI는 일시정지로 시작한다. `Space` 시작/일시정지, `R` 원점 리셋,
    `B` RAW/BASELINE 전환 및 리셋, `C` 외부/로봇 카메라 전환.
@@ -78,14 +69,14 @@ MuJoCo와 한국어 표시 창에서 몸체 이동·관절·발 접촉을 관찰
 일반 Python 환경에서는:
 
 ```powershell
-python -m pip install -r requirements-navigation.txt
-python src/prepare_navigation_circuit.py
-python src/mujoco_navigation.py
+python -m pip install -r experiments/limited_circuit_navigation/requirements-navigation.txt
+python experiments/limited_circuit_navigation/src/prepare_navigation_circuit.py
+python experiments/limited_circuit_navigation/src/mujoco_navigation.py
 ```
 
 ### 회로와 영상 입력
 
-- `src/prepare_navigation_circuit.py`는 주석이 있는 `ol_intrinsic`, `ol_sensory`,
+- `experiments/limited_circuit_navigation/src/prepare_navigation_circuit.py`는 주석이 있는 `ol_intrinsic`, `ol_sensory`,
   `visual_projection`, `visual_centrifugal`, `cb_intrinsic`, `descending_neuron`과
   관련 tbc 분류를 선택하고 이들 사이의 연결을 보존한다.
 - 최소 연결 강도는 기본 5 synapses. `--min-weight 1`로 바꿀 수 있다.
@@ -137,7 +128,7 @@ GABA −, glutamate 및 다른/불명 전달물질 0이라는 보수적인 비�
 python -m pip install -r requirements.txt
 python src/download_connectome.py
 python -m unittest discover -s tests -p test_circuit_extraction.py
-python src/extract_visual_leg_circuit.py
+python experiments/l2_visual_leg/src/extract_visual_leg_circuit.py
 ```
 
 이 작업에서 사용한 Python은 Codex의 번들 런타임이다. `pyarrow`와 `scipy`는 프로젝트 `.deps/`에
@@ -187,8 +178,8 @@ Feather는 `pandas.read_feather()` 또는 `pyarrow.feather.read_table()`로 읽�
 조건을 비교하려면 별도 출력 디렉터리를 지정한다:
 
 ```powershell
-python src/extract_visual_leg_circuit.py --min-weight 2 --max-hops 8 --output circuit_extract/weight_2
-python src/extract_visual_leg_circuit.py --min-weight 5 --max-hops 6 --output circuit_extract/weight_5
+python experiments/l2_visual_leg/src/extract_visual_leg_circuit.py --min-weight 2 --max-hops 8 --output circuit_extract/weight_2
+python experiments/l2_visual_leg/src/extract_visual_leg_circuit.py --min-weight 5 --max-hops 6 --output circuit_extract/weight_5
 ```
 
 현재 결과는 PC에서 회로를 검토하기 위한 후보 데이터다. 라즈베리파이에서 실행하는 모델,
@@ -197,8 +188,8 @@ python src/extract_visual_leg_circuit.py --min-weight 5 --max-hops 6 --output ci
 
 ## 기존 탐색
 
-`src/find_CNS.py`, `src/find_DN.py`, `src/Restore_Path.py`, `L2_downstream_trace/`는 기존 NeuPrint
-단계별 수집과 DN 최단 경로 분석이다. `src/select_leg_targets.py`는 기존 수집 데이터에서 다리 운동
+`experiments/l2_visual_leg/src/find_CNS.py`, `experiments/l2_visual_leg/src/find_DN.py`, `experiments/l2_visual_leg/src/Restore_Path.py`, `L2_downstream_trace/`는 기존 NeuPrint
+단계별 수집과 DN 최단 경로 분석이다. `experiments/l2_visual_leg/src/select_leg_targets.py`는 기존 수집 데이터에서 다리 운동
 후보를 선정한다. 새로운 전체 그래프 기반 결과와 비교 자료로 사용하며, 원본 결과는 보존했다.
 
 데이터 라이선스와 인용은 공식 MaleCNS 페이지의 CC-BY 조건을 따른다.
@@ -208,12 +199,12 @@ python src/extract_visual_leg_circuit.py --min-weight 5 --max-hops 6 --output ci
 프로젝트 폴더의 PowerShell에서:
 
 ```powershell
-.\scripts\run_simulation.cmd
+.\experiments\l2_visual_leg\scripts\run_simulation.cmd
 ```
 
-`scripts/run_simulation.cmd`를 더블 클릭해도 된다. 로컬 서버가 켜지고 브라우저 GUI가 열린다.
+`experiments/l2_visual_leg/scripts/run_simulation.cmd`를 더블 클릭해도 된다. 로컬 서버가 켜지고 브라우저 GUI가 열린다.
 서버가 실행되는 터미널은 열어둔다. 닫거나 Ctrl+C를 누르면 종료된다.
-일반 Python 환경에서는 `python src/circuit_sim_gui.py`로도 시작할 수 있다.
+일반 Python 환경에서는 `python experiments/l2_visual_leg/src/circuit_sim_gui.py`로도 시작할 수 있다.
 GUI는 사용자가 시작 버튼을 눌러야 전달 단계를 실행한다. `시작 / 일시정지`, `한 단계 전달`,
 `신경 상태 초기화`, `벽 보이기`, 벽 위치/거리, 출력 임계값을 조작할 수 있다.
 가상 공간과 카메라 시야, 여섯 다리의 상대 반응, 신경망 규모를 표시한다.
@@ -288,9 +279,9 @@ python -m unittest discover -s tests
 미완료 또는 저장 한도 초과 기록은 자동 분석하지 않는다.
 
 ```powershell
-.\scripts\analyze_visual_responses.cmd simulation_logs\full_fly_실행폴더
-.\scripts\trace_visual_paths.cmd simulation_logs\full_fly_실행폴더 --case approach
-.\scripts\replay_visual_ablation.cmd simulation_logs\full_fly_실행폴더 --case approach --mode individual
+.\experiments\visual_motor_recording\scripts\analyze_visual_responses.cmd simulation_logs\full_fly_실행폴더
+.\experiments\visual_motor_recording\scripts\trace_visual_paths.cmd simulation_logs\full_fly_실행폴더 --case approach
+.\experiments\visual_motor_recording\scripts\replay_visual_ablation.cmd simulation_logs\full_fly_실행폴더 --case approach --mode individual
 ```
 
 - `analyze_visual_responses.py`: 모든 자극과 neutral의 signed response, 선택성, 반응 시작·최대

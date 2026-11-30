@@ -1,4 +1,3 @@
 @echo off
-cd /d "%~dp0.."
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0postprocess_auto_recording.ps1" %*
+call "%~dp0..\experiments\visual_motor_recording\scripts\postprocess_auto_recording.cmd" %*
 exit /b %errorlevel%

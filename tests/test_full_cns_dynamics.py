@@ -5,6 +5,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / 'experiments/visual_motor_recording' / 'src'))
 
 from experiment_config import DEFAULT_EXPERIMENT, load_experiment
 from full_cns_model import FLYNN_EQUATION, flynn_leaky_update
