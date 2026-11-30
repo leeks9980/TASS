@@ -1,0 +1,4 @@
+-r ../flynn_rl_cart/requirements.txt
+torch>=2.4
+psutil>=5.9
+matplotlib>=3.8

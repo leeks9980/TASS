@@ -1,0 +1,52 @@
+{
+  "circuit": "../../visual_motor_circuit",
+  "arena": "../flynn_rl_cart/arena.xml",
+  "output": "../../simulation_logs/tass_cart_imitation",
+  "seed": 7,
+  "device": "auto",
+  "torch_threads": 2,
+  "vision": {"eye_width": 160, "eye_height": 96, "visual_retention": 0.3},
+  "environment": {
+    "physics_steps_per_action": 10,
+    "max_wheel_speed_m_s": 0.7,
+    "wheel_radius_m": 0.09,
+    "max_episode_steps": 200,
+    "reach_distance_m": 0.35,
+    "reach_minimum_speed_m_s": 0.02,
+    "arena_half_size_m": 3.8,
+    "target_height_m": 0.25,
+    "initial_target_distance_m": [0.65, 2.4],
+    "initial_target_angle_degrees": [-75, 75]
+  },
+  "target": {
+    "desired_distance_m": 0.8,
+    "distance_tolerance_m": 0.25,
+    "heading_gain": 0.75,
+    "distance_gain": 0.85,
+    "stage2_target_speed_m_s": [0.08, 0.22],
+    "stage3_target_speed_m_s": [0.08, 0.28]
+  },
+  "network": {
+    "weight_training": "source_gain",
+    "preserve_transmitter_sign": true,
+    "initial_leak": 0.64,
+    "initial_bias": 0.0,
+    "motor_input_gain": 10000.0,
+    "readout_hidden": 16,
+    "critic_hidden": 8,
+    "state_clip": 1.0
+  },
+  "collection": {"train_episodes": 48, "validation_episodes": 12, "workers": 2, "train_stages": [1, 2, 3]},
+  "training": {
+    "epochs": 5,
+    "batch_episodes": 2,
+    "sequence_length": 32,
+    "decoder_learning_rate": 0.001,
+    "cns_learning_rate": 0.0001,
+    "checkpoint_every_batches": 1,
+    "max_gradient_norm": 1.0
+  },
+  "evaluation": {"episodes": 12, "workers": 2, "stages": [2, 3], "benchmark_workers": [1, 2, 4]},
+  "limits": {"available_ram_fraction": 0.7, "minimum_free_ram_gib": 0.5, "storage_gib": 5},
+  "visualization": {"console": true, "progress_seconds": 2, "save_plots": true}
+}
