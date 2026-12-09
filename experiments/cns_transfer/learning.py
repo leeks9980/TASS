@@ -16,6 +16,7 @@ from ppo import generalized_advantage
 from pursuit import Pursuit
 from transfer_setup import path_for
 from stereo import load_layout
+from training_output import TrainingOutput
 
 
 class CommandCNS(FlynnPolicy):
@@ -104,7 +105,8 @@ def advance(env, action, steps):
     return observation, reward, done, episode
 
 
-def collect(policy, workers, environments, observations, hidden, steps, length, config, device):
+def collect(policy, workers, environments, observations, hidden, steps, length, config, device,
+            report_steps):
     records = {key: [] for key in ("receptors", "critic", "raw", "logp", "rewards", "done", "value", "motor")}
     starts, outcomes = {}, []
     count = len(environments)
@@ -129,6 +131,7 @@ def collect(policy, workers, environments, observations, hidden, steps, length, 
                                            rewards, done, value.cpu().numpy(), motor.cpu().numpy())):
                 records[key].append(data)
             hidden = hidden * torch.as_tensor(np.logical_not(done), device=device)[:, None]
+            report_steps(steps)
         _, critic = (np.stack(values) for values in zip(*observations))
         bootstrap = policy.critic(torch.as_tensor(critic, device=device)).squeeze(-1).cpu().numpy()
     data = {key: np.asarray(value) for key, value in records.items()}
@@ -185,7 +188,6 @@ def write_record(path, record):
     line = json.dumps(record, allow_nan=False)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(line + "\n")
-    print(line, flush=True)
 
 
 def signature(config):
@@ -199,7 +201,13 @@ def signature(config):
     }
 
 
-def train(config, resume=None):
+def train(config, resume=None, *, notebook=False):
+    boundaries = [stage["from_step"] for stage in config["environment"]["curriculum"]]
+    with TrainingOutput(config["training"]["total_steps"], boundaries, notebook=notebook) as output:
+        return _train(config, resume, output)
+
+
+def _train(config, resume, output):
     settings = config["training"]
     run_dir = path_for(config, "run_dir")
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -209,6 +217,8 @@ def train(config, resume=None):
     torch.manual_seed(settings["seed"])
     rng = np.random.default_rng(settings["seed"])
     device = select_device(config)
+    output.event(f"[학습 시작] {device} | 병렬 환경 {settings['parallel_envs']}개 | "
+                 f"목표 {settings['total_steps']:,} 스텝")
     circuit = path_for(config, "circuit")
     layout = load_layout(circuit)
     policy = CommandCNS(circuit, layout, config, device)
@@ -218,7 +228,7 @@ def train(config, resume=None):
     ])
     contract = signature(config)
     steps, episode_count = 0, 0
-    recent = deque(maxlen=100)
+    recent = deque(maxlen=200)
     saved = None
     if resume is not None:
         saved = torch.load(Path(resume), map_location="cpu", weights_only=True)
@@ -236,6 +246,8 @@ def train(config, resume=None):
         if device.type == "cuda" and saved["cuda_rng"] is not None:
             torch.cuda.set_rng_state(saved["cuda_rng"], device)
         write_record(log, {"event": "resume", "steps": steps, "checkpoint": str(resume)})
+        output.event(f"[재개] {steps:,} 스텝 · {Path(resume).name}")
+    output.status("환경 준비", steps, episode_count, recent, force=True)
     with lanes(config, layout) as (workers, environments):
         if saved is None:
             hidden = policy.initial_state().expand(len(environments), -1).clone()
@@ -246,19 +258,28 @@ def train(config, resume=None):
                      for worker, env, state in zip(workers, environments, saved["lanes"])]
         observations = tuple(task.result() for task in tasks)
         last_saved = steps if saved is not None else None
+        output.begin(steps)
+        output.status("경험 수집", steps, episode_count, recent, force=True)
+
+        def report_collection(collected):
+            output.status("경험 수집", collected, episode_count, recent)
+
         try:
             while steps < settings["total_steps"]:
                 remaining = settings["total_steps"] - steps
                 length = min(settings["rollout_steps_per_env"],
                              (remaining + len(environments) - 1) // len(environments))
                 data, starts, observations, hidden, steps, episodes = collect(
-                    policy, workers, environments, observations, hidden, steps, length, config, device)
+                    policy, workers, environments, observations, hidden, steps, length, config, device,
+                    report_collection)
+                output.status("PPO 업데이트", steps, episode_count, recent, force=True)
                 actor_loss, critic_loss = update(policy, optimizer, data, starts, settings, rng, device)
                 outcomes = [bool(success) for success, _ in episodes]
                 episode_count += len(outcomes)
                 recent.extend(outcomes)
                 if (last_saved is None or steps - last_saved >= settings["checkpoint_every_steps"]
                         or steps >= settings["total_steps"]):
+                    output.status("저장 중", steps, episode_count, recent, force=True)
                     snapshots = [worker.submit(env.state_dict) for worker, env in zip(workers, environments)]
                     payload = {"steps": steps, "episodes": episode_count, "recent": list(recent),
                                "signature": contract, "config": config,
@@ -270,18 +291,27 @@ def train(config, resume=None):
                     save_atomic(latest, payload)
                     last_saved = steps
                     write_record(log, {"event": "checkpoint_saved", "steps": steps, "path": str(latest)})
+                    output.event(f"[저장 완료] {steps:,} 스텝 → {latest.name}")
                 actions = np.tanh(data["raw"])
+                recent_100 = list(recent)[-100:]
                 write_record(log, {"body": "kinematic", "steps": steps, "episodes": episode_count,
                                    "episode_success": outcomes,
-                                   "rolling_success_100": sum(recent) / len(recent) if recent else None,
+                                   "rolling_success_100": sum(recent_100) / len(recent_100) if recent_100 else None,
+                                   "rolling_success_200": sum(recent) / 200 if len(recent) == 200 else None,
                                    "mean_forward_command": float(actions[..., 0].mean()),
                                    "mean_yaw_command": float(actions[..., 1].mean()),
                                    "mean_motor_left": float(data["motor"][..., 0].mean()),
                                    "mean_motor_right": float(data["motor"][..., 1].mean()),
                                    "action_saturation": float(np.mean(np.abs(actions) > 0.95)),
                                    "actor_loss": actor_loss, "critic_loss": critic_loss})
+                output.status("경험 수집" if steps < settings["total_steps"] else "학습 완료",
+                              steps, episode_count, recent, force=True)
         except KeyboardInterrupt:
-            print(f"Stopped. Last completed checkpoint: {last_saved}", flush=True)
+            saved_label = f"{last_saved:,} 스텝" if last_saved is not None else "아직 없음"
+            output.status("중단", steps, episode_count, recent, force=True)
+            output.event(f"[학습 중단] 마지막 체크포인트 {saved_label}")
+        else:
+            output.event(f"[학습 종료] {steps:,} 스텝 | 마지막 저장 {latest.name}")
     return latest
 
 
@@ -322,4 +352,5 @@ def evaluate(config, checkpoint, body):
               "success_rate": sum(results) / len(results), "episode_success": results,
               "checkpoint": str(checkpoint)}
     write_record(output, record)
+    print(json.dumps(record, allow_nan=False), flush=True)
     return record
