@@ -20,10 +20,12 @@ TASS 루트에서 PowerShell로 실행합니다. 실험 설정은 `home/config.j
 
 ```powershell
 .\.venv\Scripts\python.exe .\experiments\cns_transfer\home\view_vision.py
-.\.venv\Scripts\python.exe .\experiments\cns_transfer\home\train.py train
+.\.venv\Scripts\python.exe .\experiments\cns_transfer\home\train.py
 .\.venv\Scripts\python.exe .\experiments\cns_transfer\home\train.py train --resume .\experiments\cns_transfer\runs\home_stereo_v2\latest.pt
 .\.venv\Scripts\python.exe .\experiments\cns_transfer\home\train.py evaluate
 ```
+
+`train.py`를 인수 없이 실행하면 새 학습이 시작됩니다. 명시적으로 `train`을 붙이는 명령도 사용할 수 있습니다.
 
 `view_vision.py`는 체크포인트 없이 카메라 원본과 실제 CNS 입력을 같이 띄웁니다. 방향키로 구체를 옮기고 `R`로 초기화할 수 있습니다. 어떤 픽셀을 모으는지는 공통 파일 `stereo.py`에 구현되어 있습니다.
 
