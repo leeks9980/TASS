@@ -52,7 +52,12 @@ class CommandCNS(FlynnPolicy):
 
 def select_device(config):
     value = config["training"]["device"]
-    return torch.device(("cuda" if torch.cuda.is_available() else "cpu") if value == "auto" else value)
+    device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if value == "auto" else value)
+    if device.type == "cuda" and (not torch.cuda.is_available()
+                                 or (device.index is not None and device.index >= torch.cuda.device_count())):
+        raise RuntimeError(f"Requested {device}, but this kernel sees {torch.cuda.device_count()} CUDA GPUs "
+                           f"(PyTorch CUDA build: {torch.version.cuda}).")
+    return device
 
 
 @contextmanager
@@ -63,11 +68,32 @@ def lanes(config, layout):
         for index in range(settings["parallel_envs"]):
             # OpenGL contexts are constructed, rendered and freed on their owning thread.
             worker = stack.enter_context(ThreadPoolExecutor(max_workers=1))
-            env = worker.submit(Pursuit, config, layout, settings["seed"] + index).result()
+            try:
+                env = worker.submit(Pursuit, config, layout, settings["seed"] + index).result()
+            except (ImportError, RuntimeError, ValueError) as error:
+                raise RuntimeError(f"Camera lane {index + 1} failed with backend "
+                                   f"{settings['mujoco_gl']}: {error}") from error
             stack.callback(lambda w=worker, e=env: w.submit(e.close).result())
             workers.append(worker)
             environments.append(env)
         yield workers, environments
+
+
+def check_runtime(config):
+    """Explicit notebook preflight: check sparse backward and render one frame per lane."""
+    device = select_device(config)
+    layout = load_layout(path_for(config, "circuit"))
+    values = torch.ones(2, device=device)
+    sparse = torch.sparse_csr_tensor(torch.tensor([0, 1, 2], device=device),
+                                     torch.tensor([0, 1], device=device), values, size=(2, 2))
+    probe = torch.ones((2, 1), device=device, requires_grad=True)
+    (sparse @ probe).sum().backward()
+    with lanes(config, layout) as (workers, environments):
+        tasks = [worker.submit(env.reset, 0) for worker, env in zip(workers, environments)]
+        counts = [int(task.result()[0].size) for task in tasks]
+    print(json.dumps({"torch": str(torch.__version__), "torch_cuda": torch.version.cuda,
+                      "device": str(device), "backend": config["training"]["mujoco_gl"],
+                      "parallel_envs_checked": len(counts), "receptors_per_lane": counts}, ensure_ascii=False))
 
 
 def advance(env, action, steps):
@@ -165,7 +191,9 @@ def write_record(path, record):
 def signature(config):
     return {
         **{key: config[key] for key in ("cns", "environment", "reward")},
-        "vision": {k: config["vision"][k] for k in ("width", "height", "retention", "patch_radius_px")},
+        "vision_layout": "whole-frame-hex-rows-v2",
+        "vision": {k: config["vision"][k] for k in
+                   ("width", "height", "retention", "patch_radius_px", "target_emission")},
         "command": {key: value for key, value in config["command"].items() if key != "exploration_std"},
         "arena_sha256": sha256(path_for(config, "arena").read_bytes()).hexdigest(),
     }

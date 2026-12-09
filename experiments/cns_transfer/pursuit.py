@@ -19,6 +19,7 @@ class Pursuit:
         self.rewards = config["reward"]
         self.curriculum = self.settings["curriculum"]
         self.model = mujoco.MjModel.from_xml_path(str(path_for(config, "arena")))
+        self.model.mat_emission[self.model.mat("target_glow").id] = config["vision"]["target_emission"]
         self.data = mujoco.MjData(self.model)
         self.body = body
         self.rng = np.random.default_rng(seed)

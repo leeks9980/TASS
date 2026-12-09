@@ -12,11 +12,16 @@ def prepare(config):
     legacy = str(HERE.parent / "flynn_rl_cart")
     if legacy not in sys.path:
         sys.path.insert(0, legacy)
-    backend = config["training"]["mujoco_gl"]
-    if "mujoco" in sys.modules and os.environ.get("MUJOCO_GL") != backend:
-        raise RuntimeError("Restart Python before selecting a different MuJoCo backend.")
-    os.environ["MUJOCO_GL"] = backend
     settings = config["training"]
+    backend = settings["mujoco_gl"]
+    if backend not in ("glfw", "egl", "osmesa"):
+        raise ValueError("mujoco_gl must be glfw, egl or osmesa.")
+    environment_vars = {"MUJOCO_GL": backend}
+    if backend == "egl" and settings.get("egl_device_id") is not None:
+        environment_vars["MUJOCO_EGL_DEVICE_ID"] = str(settings["egl_device_id"])
+    if "mujoco" in sys.modules and any(os.environ.get(k) != v for k, v in environment_vars.items()):
+        raise RuntimeError("Restart the kernel before changing the MuJoCo backend or EGL device.")
+    os.environ.update(environment_vars)
     if settings["parallel_envs"] < 1 or settings["rollout_steps_per_env"] < 1:
         raise ValueError("parallel_envs and rollout_steps_per_env must be positive.")
     if min(settings[k] for k in ("sequence_length", "update_epochs", "checkpoint_every_steps", "total_steps")) < 1:
@@ -29,6 +34,17 @@ def prepare(config):
         raise ValueError("Curriculum must start at step 0 and have strictly increasing boundaries.")
     if environment["physics_steps"] < 1 or environment["max_episode_steps"] < 1:
         raise ValueError("Physics and episode step limits must be positive.")
+    if not 0 <= config["vision"]["target_emission"] <= 1:
+        raise ValueError("target_emission must be between 0 and 1.")
+    required = ("body_ids.npy", "indptr.npy", "indices.npy", "synapse_counts.npy",
+                "incoming_sum.npy", "annotations.feather", "neurotransmitters.feather",
+                "photoreceptor_hex_map.feather")
+    circuit = path_for(config, "circuit")
+    missing = [name for name in required if not (circuit / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"Missing partial CNS data in {circuit}: {', '.join(missing)}")
+    if not path_for(config, "arena").is_file():
+        raise FileNotFoundError(f"Arena XML not found: {path_for(config, 'arena')}")
     return config
 
 

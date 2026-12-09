@@ -29,7 +29,7 @@ def main():
         root.title("TASS 양안 시각 확인")
         for column in range(2):
             root.columnconfigure(column, weight=1)
-        titles = ("왼쪽 카메라", "오른쪽 카메라", "왼쪽 CNS 입력", "오른쪽 CNS 입력")
+        titles = ("왼쪽 카메라", "오른쪽 카메라", "왼쪽 CNS 입력 (수용체 재구성)", "오른쪽 CNS 입력 (수용체 재구성)")
         tiles = []
         for i, title in enumerate(titles):
             column, row = i % 2, (i // 2) * 2
@@ -47,16 +47,12 @@ def main():
             receptors = []
             labels = []
             offset = 0
-            for side, (x, y) in zip(layout.sides, env.camera.centers):
-                count = len(x)
+            for side, input_image in zip(layout.sides, env.camera.input_images()):
+                count = len(side["indices"])
                 brightness = values[offset:offset + count]
                 offset += count
-                image = np.zeros_like(env.camera.frames[0])
-                intensity = (brightness * 255).astype(np.uint8)
-                np.maximum.at(image[..., 0], (y, x), intensity)
-                np.maximum.at(image[..., 1], (y, x), intensity)
-                np.maximum.at(image[..., 2], (y, x), intensity)
-                receptors.append(image)
+                intensity = (input_image * 255).astype(np.uint8)
+                receptors.append(np.repeat(intensity[..., None], 3, axis=-1))
                 active = np.count_nonzero(brightness > settings["preview_marker_threshold"])
                 labels.append(f"{side['side']}: {active}/{count}  최대 밝기 {brightness.max():.2f}")
             for tile, image in zip(tiles, [*env.camera.frames, *receptors]):
