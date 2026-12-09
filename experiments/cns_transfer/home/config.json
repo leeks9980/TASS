@@ -1,0 +1,44 @@
+{
+  "paths": {
+    "circuit": "../../visual_motor_circuit",
+    "arena": "../flynn_rl_cart/arena.xml",
+    "run_dir": "runs/home"
+  },
+  "vision": {
+    "width": 96, "height": 96, "patch_radius_px": 2,
+    "retention": 0.3, "preview_scale": 3, "preview_marker_threshold": 0.01,
+    "target_move_m": 0.1
+  },
+  "cns": {
+    "initial_leak": 0.3, "initial_bias": 0.0, "state_clip": 1.0,
+    "balance_eye_drive": true, "critic_hidden": 64
+  },
+  "command": {
+    "motor_neutral": [0.0, 0.0], "motor_scale": 20.0,
+    "max_forward_m_s": 0.4, "max_yaw_rad_s": 1.8, "exploration_std": 0.35
+  },
+  "environment": {
+    "physics_steps": 8, "arena_limit_m": 3.5, "start_xy_range_m": 0.35,
+    "target_height_m": 0.25, "reach_distance_m": 0.35,
+    "max_episode_steps": 400, "wheel_track_m": 0.28, "wheel_radius_m": 0.09,
+    "max_wheel_m_s": 0.65,
+    "response_seconds": [0.05, 0.20], "delay_steps": [0, 2],
+    "curriculum": [
+      {"from_step": 0, "distance_m": [0.65, 1.2], "angle_deg": [-25, 25]},
+      {"from_step": 100000, "distance_m": [0.8, 1.8], "angle_deg": [-45, 45]},
+      {"from_step": 300000, "distance_m": [1.0, 2.8], "angle_deg": [-60, 60]}
+    ]
+  },
+  "reward": {
+    "progress": 8.0, "reach": 20.0, "step_cost": 0.01,
+    "yaw_cost": 0.01, "boundary_cost": 1.0
+  },
+  "training": {
+    "seed": 7, "device": "auto", "mujoco_gl": "glfw", "parallel_envs": 1,
+    "total_steps": 500000, "rollout_steps_per_env": 64, "sequence_length": 4,
+    "update_epochs": 3, "cns_lr": 0.00001, "critic_lr": 0.0001,
+    "gamma": 0.99, "gae_lambda": 0.95, "clip_ratio": 0.2,
+    "value_coefficient": 0.5, "max_gradient_norm": 0.5, "checkpoint_every_steps": 4096
+  },
+  "evaluation": {"episodes": 30, "seed": 20007}
+}
