@@ -315,10 +315,8 @@ def _train(config, resume, output):
     return latest
 
 
-@torch.no_grad()
-def evaluate(config, checkpoint, body):
+def load_evaluation_policy(config, checkpoint, layout):
     root = path_for(config, "circuit")
-    layout = load_layout(root)
     device = select_device(config)
     saved = torch.load(Path(checkpoint), map_location="cpu", weights_only=True)
     if saved["signature"] != signature(config):
@@ -326,6 +324,14 @@ def evaluate(config, checkpoint, body):
     policy = CommandCNS(root, layout, config, device)
     policy.load_state_dict(saved["policy"])
     policy.eval()
+    return policy, saved["steps"]
+
+
+@torch.no_grad()
+def evaluate(config, checkpoint, body):
+    layout = load_layout(path_for(config, "circuit"))
+    policy, checkpoint_steps = load_evaluation_policy(config, checkpoint, layout)
+    device = policy.bias.device
     results = []
     settings = config["evaluation"]
     if settings["episodes"] < 1:
@@ -348,7 +354,7 @@ def evaluate(config, checkpoint, body):
             results.append(bool(success))
     finally:
         env.close()
-    record = {"body": body, "steps": saved["steps"], "episodes": len(results),
+    record = {"body": body, "steps": checkpoint_steps, "episodes": len(results),
               "success_rate": sum(results) / len(results), "episode_success": results,
               "checkpoint": str(checkpoint)}
     write_record(output, record)
